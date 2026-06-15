@@ -564,19 +564,15 @@ if __name__ == "__main__":
     parser.add_argument("-i", "--input", help="Input file", required=True)
     parser.add_argument("-o", "--output", help="Output Scenario", required=True)
     parser.add_argument("-s", "--scenario", help="Scenario choice", required=True)
-    parser.add_argument("--switch", help="Select if switch", required=False, default="yes")
     args = parser.parse_args()
     input = args.input
     output = args.output
     scenario_choice = args.scenario
  
-    if args.switch == "no":
-        output_folder = "High"
-    else:
-        output_folder = "Mod" 
+    output_folder = "Results" 
 
     import json
-    with open("scenarios_high.json", "r") as f:
+    with open("scenarios.json", "r") as f:
         scenarios = json.load(f)
 
     if scenario_choice in scenarios:
@@ -594,7 +590,7 @@ if __name__ == "__main__":
     foresight = 70
     decision_period=35
 
-    discount_rate = 0.01
+    discount_rate = 0.05
     penalty_cdr = 500000000 #$/MtCO2 = $500 Millions/Mt
     penalty_storage = 500000000 #$/MtCO2 = $500 Millions/Mt
     
@@ -630,4 +626,4 @@ if __name__ == "__main__":
     )
 
 # Run with:
-# python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name> --switch <no: if scenarios>
+# python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name>
