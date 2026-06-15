@@ -138,7 +138,7 @@ def run(*, file_path,
     #previous_decision = {i: {t: 0 for t in years} for i in technologies}  # Set default to 0 instead of 1e-3
     previous_decision = {i: {} for i in technologies}
 
-    solver = pyo.SolverFactory("gurobi", solver_io='python') 
+    solver = pyo.SolverFactory("gurobi", solver_io='python') # Change if not using Gurobi
 
     start_years = list(range(min(years), max(years) + 1, decision_period))
     infeasible_periods = []
@@ -320,7 +320,9 @@ def run(*, file_path,
             if result.solver.termination_condition == pyo.TerminationCondition.infeasible:
                 print(f"❌ Infeasibility detected in {start_year} - {end_year}. Skipping this period.")
 
-                gurobi_model = solver._solver_model  # This is the low-level Gurobi model
+                gurobi_model = solver._solver_model  # Change to solver used
+                
+                # If not using Gurobi comment this section -----------------------------------
                 gurobi_model.computeIIS()
 
                 gurobi_to_pyomo = {}
@@ -349,6 +351,7 @@ def run(*, file_path,
                 """If cdr_demand_constraint in IIS:
                     for t in infeasible_years:
                         x(t-1)*max_growth_rate"""
+                # If not using Gurobi -------------------------------------------------------
 
                 infeasible_periods.append((start_year, end_year))
                 continue  # Skip storing results for this period

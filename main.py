@@ -21,7 +21,7 @@ if __name__ == "__main__":
     # CONSTANT ---------------------------------------------------------------------
     technologies = ["DACCS", "BECCS", "OAE", "AR", "EW", "BC"]
     storage_based_technologies = ["DACCS", "BECCS"]
-    discount_rate = 0.01
+    discount_rate = 0.05
     penalty_cdr = 500000000 #$/MtCO2 = $170 Millions/Mt
     penalty_storage = 500000000 #$/MtCO2 = $170 Millions/Mt
 
