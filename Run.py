@@ -5,6 +5,7 @@ from clean_data import process_scenario_data
 from functions_params import make_functions, Params
 import argparse
 import numpy as np
+import os
 from pyomo.core.expr.visitor import expression_to_string
 
 def extrapolate_missing_years(solved_values, technologies, missing_years, df_limits, max_growth, max_decline):
@@ -568,7 +569,10 @@ if __name__ == "__main__":
     parser.add_argument("-o", "--output", help="Output Scenario", required=True)
     parser.add_argument("-s", "--scenario", help="Scenario choice", required=True)
     args = parser.parse_args()
-    input = args.input
+    # Use a different name than the built-in `input` to avoid shadowing
+    # the Python built-in function. This prevents accidental bugs when
+    # calling `input()` elsewhere in the script or libraries.
+    input_arg = args.input
     output = args.output
     scenario_choice = args.scenario
  
@@ -583,7 +587,19 @@ if __name__ == "__main__":
     else: 
         raise
 
-    file_path = f"./Input/{input}"
+    # Normalize the input file path to avoid accidental double-prefixing
+    # (e.g., "./Input/Input/myfile.xlsx"). Behavior:
+    # - If the user passed an absolute path, use it directly.
+    # - If the passed path already exists on disk, use it directly.
+    # - If the passed value contains a directory portion (e.g. "subdir/file.xlsx"),
+    #   keep it as provided.
+    # - Otherwise, assume the file is located under ./Input/ and prefix accordingly.
+    # This makes CLI usage flexible while preventing FileNotFoundError caused
+    # by an extra `Input/` prefix.
+    if os.path.isabs(input_arg) or os.path.exists(input_arg) or os.path.dirname(input_arg) != "":
+        file_path = input_arg
+    else:
+        file_path = os.path.join(".", "Input", input_arg)
     
     technologies = ["DACCS", "BECCS", "OAE", "AR", "EW", "BC"]
     storage_based_technologies = ["DACCS", "BECCS"]
