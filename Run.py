@@ -728,6 +728,14 @@ if __name__ == "__main__":
     parser.add_argument("--shock-scenario", default=None,
                          help="Scenario key in scenarios.json to switch to at --shock-year. "
                               "Must be provided together with --shock-year.")
+    parser.add_argument("--subsidy", default=None, choices=["Low", "Medium", "High"],
+                         help="Override the scenario's Subsidy level independently of its "
+                              "demand level (e.g. run 'high' demand with 'Medium' subsidy). "
+                              "In scenarios.json, subsidy level is otherwise locked to the "
+                              "scenario's demand level, so this is needed to combine, for "
+                              "example, high demand with a subsidy input file that only "
+                              "populates the Medium column. Requires an -i input file whose "
+                              "Subsidy sheet actually has nonzero values at this level.")
     args = parser.parse_args()
 
     if (args.shock_year is None) != (args.shock_scenario is None):
@@ -772,7 +780,15 @@ if __name__ == "__main__":
     
     technologies = ["DACCS", "BECCS", "OAE", "AR", "EW", "BC"]
     storage_based_technologies = ["DACCS", "BECCS"]
-    
+
+    if args.subsidy is not None:
+        # Override Subsidy level independently of demand level. scenarios.json
+        # otherwise locks them together (e.g. "high" demand always pairs with
+        # "High" subsidy), so without this a scenario like high demand + Medium
+        # subsidy is unreachable even with a populated subsidy input file.
+        scenario = dict(scenario)
+        scenario["Subsidy"] = {tech: args.subsidy for tech in technologies}
+
     max_growth_rate = 1.1
     min_decline_rate = 0.9
     foresight = 70
