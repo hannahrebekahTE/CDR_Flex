@@ -29,6 +29,20 @@ columns Year, Technology, Demand, Storage Capacity, Limits,
 Optimized Deployment (MtCO2), Total Cost ($M), Penalty Demand, Penalty
 Storage, Source.
 
+CAVEAT for subsidy runs (2026-07-08): "Total Cost ($M)" is computed from
+params.cost alone (Run.py:551, `params.cost.get((i, t), 0) * optimized_value`),
+never params.cost - params.subsidy. The subsidy only affects the optimizer's
+decisions internally (functions_params.total_cost nets it out for the
+objective); the net-of-subsidy figure is never written to the output file, so
+this script's gamma/cost_uplift columns are GROSS cost for any run made with
+--subsidy or a subsidy-populated input file, and will make a subsidy look like
+a cost increase rather than a saving whenever it induces more deployment. To
+get a true net-of-subsidy comparison, re-derive each row's subsidy rate with
+clean_data.process_scenario_data(input_file, scenario) and subtract
+rate * deployment (discounted the same way) from the gross figure - this
+script does not do that automatically yet, since the Costs file alone doesn't
+record which input file/scenario produced it.
+
 Output, written to Output/Analysis/:
 - gamma_summary.csv and a printed table: one row per run, with total
   discounted cost (2030 dollars), total penalty cost, cumulative unmet demand
