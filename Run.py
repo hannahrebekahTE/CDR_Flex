@@ -9,6 +9,18 @@ import os
 from pyomo.core.expr.visitor import expression_to_string
 
 def extrapolate_missing_years(solved_values, technologies, missing_years, df_limits, max_growth, max_decline):
+    """
+    Fill in deployment for years between windows that the optimizer never solved
+    directly (the "blind" gap that opens up when decision_period > foresight, so a
+    window commits further ahead than it can see). Extrapolates a straight line
+    from the last two solved years, then clamps it: below by the decline rate,
+    above by the growth rate (or, if the technology just switched on from zero,
+    by continuing the same linear increment instead of a multiplicative rate,
+    since multiplying zero-adjacent values by max_growth barely moves them), and
+    finally by that year's technology limit. Below the 1% activation threshold
+    with a non-increasing slope, snaps to exactly 0 rather than leaving a tiny
+    nonzero residual.
+    """
 
     extrapolated = {tech: {} for tech in technologies}
 
@@ -64,6 +76,14 @@ def extrapolate_missing_years(solved_values, technologies, missing_years, df_lim
     return extrapolated
 
 def last_known_unit_cost(detailed_costs, tech, year):
+    """
+    Look back through already-recorded detailed_costs for the most recent year
+    (at or before `year`) where this technology had nonzero optimized deployment,
+    and return its implied $/MtCO2 unit cost. Used to price extrapolated years,
+    which have a deployment value (from extrapolate_missing_years) but were never
+    solved by the optimizer, so there is no model.x or params.cost lookup for them
+    directly tied to that year's window. Returns 0 if no such year exists.
+    """
     years = [
         d["Year"] for d in detailed_costs
         if d["Technology"] == tech and d["Year"] <= year
@@ -79,6 +99,15 @@ def last_known_unit_cost(detailed_costs, tech, year):
     return 0
 
 def extrapolate_penalty(df, penalty_cdr, penalty_storage, storage_techs):
+    """
+    Assign demand and storage penalties to extrapolated years after the fact.
+    Optimized years get their penalties from model.unmet_cdr / model.excess_storage
+    directly in the solve loop below, but extrapolated years never went through the
+    solver, so there is no such variable to read. This recomputes the same penalty
+    logic from the extrapolated deployment totals and writes it onto the first row
+    for each extrapolated year (one row per technology exists per year, but the
+    penalty is a per-year, not per-technology, quantity).
+    """
     # Demand penalty: total deployment < demand
     year_stats = (df.sort_values("Year").groupby("Year", as_index=True)
         .agg(
@@ -121,8 +150,19 @@ def run(*, file_path,
         penalty_cdr,
         penalty_storage,
         technology_colors,
-        custom_order,output, 
+        custom_order,output,
         output_folder):
+    """
+    The rolling-horizon engine. Steps foresight-year windows across 2030-2100 in
+    increments of decision_period, building and solving a fresh Pyomo model per
+    window (see functions_params.make_functions for the objective and constraints).
+    Only the years through commit_year are kept as final results; the rest of a
+    window's solved years exist only to inform the objective's foresight and are
+    re-solved by the next window. previous_decision carries committed deployment
+    forward so growth/decline constraints can see across window boundaries.
+    Writes {output}_Processed_CDR.xlsx, {output}_Costs_CDR.xlsx, and a stacked-area
+    PNG to ./Output/{output_folder}/.
+    """
 
     df = process_scenario_data(file_path, scenario)
     df.to_excel(f"./Output/{output_folder}/{output}_Processed_CDR.xlsx", index=False)
@@ -363,6 +403,20 @@ def run(*, file_path,
             penalty_demand = []
             penalty_estorage = []
 
+            # commit_year marks the first year NOT kept from this window (results
+            # below use start_year <= t < commit_year). Two cases:
+            # - decision_period > foresight (the "blind" case, F < D): the window
+            #   cannot see as far as it must commit, so there is nothing to hold
+            #   back; commit everything solved (end_year + 1 keeps all of model.T).
+            #   The remaining gap up to the next window's start is filled later by
+            #   extrapolate_missing_years.
+            # - decision_period <= foresight (rolling or myopic, F >= D): commit
+            #   only the near decision_period years and let the next window
+            #   re-solve the rest with fresh information. The "+1 if it lands on
+            #   2100" nudge exists because the comparison below is a strict "<",
+            #   so without it the final simulation year would be excluded from
+            #   every window's commit range. See QUESTIONS_FOR_AUTHOR.md item 23
+            #   for the related 2099 -> 2100 nudge on end_year.
             if decision_period > foresight:
                 commit_year = end_year + 1
             else:

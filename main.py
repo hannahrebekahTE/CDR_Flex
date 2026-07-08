@@ -22,8 +22,8 @@ if __name__ == "__main__":
     technologies = ["DACCS", "BECCS", "OAE", "AR", "EW", "BC"]
     storage_based_technologies = ["DACCS", "BECCS"]
     discount_rate = 0.05
-    penalty_cdr = 500000000 #$/MtCO2 = $170 Millions/Mt
-    penalty_storage = 500000000 #$/MtCO2 = $170 Millions/Mt
+    penalty_cdr = 500000000 #$/MtCO2 = $500 Millions/Mt
+    penalty_storage = 500000000 #$/MtCO2 = $500 Millions/Mt
 
     # Define custom colors for each technology
     technology_colors = {
@@ -59,6 +59,12 @@ if __name__ == "__main__":
             logger.info(f"Optimizing decision period {dp}")
             for rate in growth_rates:
                 logger.info(f"Optimizing rate {rate}")
+                # Output naming convention: I{growth-rate percent}F{foresight}D{decision_period},
+                # e.g. I10F20D10 = 10% growth/decline rate, 20-year foresight, 10-year decisions.
+                # analyze.py parses this pattern back out of filenames.
+                # NOTE: growth_rates above are 1.025/1.05/1.1, so `rate == 0.025` never
+                # matches and this branch is dead; every run falls through to the else.
+                # Flagged, not fixed, per the no-silent-refactor rule.
                 if rate == 0.025:
                     output_name = f"I{int(rate*1000-1000)}F{sight}D{dp}"
                 else:
