@@ -152,7 +152,9 @@ def run(*, file_path,
         technology_colors,
         custom_order,output,
         output_folder,
-        perfect_foresight=False):
+        perfect_foresight=False,
+        shock_year=None,
+        shock_scenario=None):
     """
     The rolling-horizon engine. Steps foresight-year windows across 2030-2100 in
     increments of decision_period, building and solving a fresh Pyomo model per
@@ -175,6 +177,16 @@ def run(*, file_path,
     kept, call run() with foresight = decision_period = 71 and leave
     perfect_foresight = False; see QUESTIONS_FOR_AUTHOR.md for the open question
     on which definition the thesis uses.
+
+    shock_year / shock_scenario: model the methods chapter's mid-century demand
+    shock. If both are set, every window whose start_year >= shock_year is built
+    from shock_scenario's data (already the resolved scenario dict, same shape
+    as `scenario`) instead of the original `scenario`. Windows that straddle
+    shock_year (start before it, end after it) keep the pre-shock scenario for
+    their entire span; see QUESTIONS_FOR_AUTHOR.md for that open question. The
+    real shock definition (which parameters shift, and to what) is pending
+    Fernanda's answer, so shock_scenario here is just whatever scenario key the
+    caller points at; this plumbing works with any two scenarios.
     """
 
     df = process_scenario_data(file_path, scenario)
@@ -213,7 +225,20 @@ def run(*, file_path,
     df_long["Technology"] = df_long["Technology"].str.replace("Limit_", "", regex=False)
 
     years = sorted(df["Year"].tolist())
-    
+
+    # If a shock is configured, build the post-shock DataFrame once up front (not
+    # per window) and validate it with the same column guard as the main df, so a
+    # bad shock scenario fails immediately instead of surfacing mid-loop.
+    df_shock = None
+    if shock_year is not None and shock_scenario is not None:
+        df_shock = process_scenario_data(file_path, shock_scenario)
+        missing_shock = [c for c in required_columns if c not in df_shock.columns]
+        if missing_shock:
+            raise ValueError(
+                f"process_scenario_data output for the shock scenario is missing "
+                f"required column(s): {missing_shock}."
+            )
+
     # === Initialize Results Storage ===
     results = []
     #previous_decision = {i: {t: 0 for t in years} for i in technologies}  # Set default to 0 instead of 1e-3
@@ -233,11 +258,20 @@ def run(*, file_path,
         if end_year != start_year:
             print(f"\n🔵 Optimizing for {start_year} - {end_year} 🔵")
 
+            # Shock switch: windows starting at or after shock_year use the
+            # post-shock scenario's data. A window that straddles shock_year
+            # (start_year < shock_year <= end_year) keeps the pre-shock scenario
+            # for its whole span; that straddling case is ambiguous and is an
+            # open question in QUESTIONS_FOR_AUTHOR.md rather than a silent choice.
+            window_df = df
+            if df_shock is not None and start_year >= shock_year:
+                window_df = df_shock
+
             # === Params object ===
-            params = Params(dataframe=df, 
+            params = Params(dataframe=window_df,
                             years=years,
                             foresight=foresight,
-                            decision_period=decision_period,  
+                            decision_period=decision_period,
                             discount_rate=discount_rate,
                             max_growth_rate=max_growth_rate,
                             min_decline_rate=min_decline_rate,
@@ -245,6 +279,12 @@ def run(*, file_path,
                             penalty_storage=penalty_storage,
                             technologies=technologies,
                             storage_based_technologies=storage_based_technologies,
+                            # previous_decision carries committed values across the shock
+                            # boundary unchanged - this is the stranded-asset behavior the
+                            # workshop is built around: a post-shock window still starts
+                            # its growth/decline constraints from what was committed under
+                            # the pre-shock scenario, even though it is now optimizing
+                            # against different costs/limits/demand.
                             previous_decision=previous_decision)
             
             # ✅ Create a New Model for Each Planning Window ===
@@ -680,7 +720,17 @@ if __name__ == "__main__":
                          help="Run the perfect-foresight baseline: single 2030-2100 "
                               "window, inertia constraints off (pure LP). Overrides "
                               "foresight/decision_period to 71/71.")
+    parser.add_argument("--shock-year", type=int, default=None,
+                         help="Year at or after which windows switch to --shock-scenario's "
+                              "data (models the methods chapter's mid-century demand shock). "
+                              "Must be provided together with --shock-scenario.")
+    parser.add_argument("--shock-scenario", default=None,
+                         help="Scenario key in scenarios.json to switch to at --shock-year. "
+                              "Must be provided together with --shock-year.")
     args = parser.parse_args()
+
+    if (args.shock_year is None) != (args.shock_scenario is None):
+        raise SystemExit("--shock-year and --shock-scenario must be provided together.")
     # Use a different name than the built-in `input` to avoid shadowing
     # the Python built-in function. This prevents accidental bugs when
     # calling `input()` elsewhere in the script or libraries.
@@ -696,8 +746,14 @@ if __name__ == "__main__":
 
     if scenario_choice in scenarios:
         scenario = scenarios[scenario_choice]
-    else: 
+    else:
         raise
+
+    shock_scenario_dict = None
+    if args.shock_scenario is not None:
+        if args.shock_scenario not in scenarios:
+            raise SystemExit(f"--shock-scenario '{args.shock_scenario}' not found in scenarios.json.")
+        shock_scenario_dict = scenarios[args.shock_scenario]
 
     # Normalize the input file path to avoid accidental double-prefixing
     # (e.g., "./Input/Input/myfile.xlsx"). Behavior:
@@ -760,7 +816,9 @@ if __name__ == "__main__":
         custom_order = custom_order,
         output = output,
         output_folder = output_folder,
-        perfect_foresight = args.perfect_foresight
+        perfect_foresight = args.perfect_foresight,
+        shock_year = args.shock_year,
+        shock_scenario = shock_scenario_dict
     )
 
 # Run with:
@@ -773,3 +831,7 @@ if __name__ == "__main__":
 # see QUESTIONS_FOR_AUTHOR.md): same command without --perfect-foresight, but
 # foresight and decision_period would need to be exposed as CLI args to reach
 # 71/71 without editing the hardcoded values above.
+#
+# 2065 demand shock (placeholder values pending Fernanda's answer on the real
+# shock definition, QUESTIONS_FOR_AUTHOR.md item 7):
+# python Run.py -i <input_file_name> -s mod -o <output_file_name> --shock-year 2065 --shock-scenario high
