@@ -169,24 +169,25 @@ def run(*, file_path,
     perfect_foresight: if True, skips the technology-inertia machinery entirely
     (the growth_active/is_deployed binaries and every constraint block tied to
     them), leaving a pure LP with demand, storage, and tech-limit constraints
-    still active. This is the PF baseline for gamma = cost_LF / cost_PF (Methods
-    Eq. 15): called with foresight = decision_period = 71 from __main__, it
-    produces a single full-horizon window with no inertia, i.e. "knows the
-    future, adjusts annually, no inertia" per CLAUDE.md. To instead run the
-    *other* reading of perfect foresight, full-horizon foresight WITH inertia
-    kept, call run() with foresight = decision_period = 71 and leave
-    perfect_foresight = False; see QUESTIONS_FOR_AUTHOR.md for the open question
-    on which definition the thesis uses.
+    still active. This is the PF baseline for gamma = x / x_PF (thesis Eq. 3.21,
+    p. 70): called with foresight = decision_period = 71 from __main__, it
+    produces a single full-horizon window with no inertia. Confirmed against
+    Thesis_FBR.pdf p. 70: "perfect foresight plus unconstrained growth is used
+    as a perfect conditions scenario baseline" - i.e. PF = full horizon AND
+    inertia off together, exactly what this flag does. See QUESTIONS_FOR_AUTHOR.md
+    section A for the citation trail; no longer an open question.
 
     shock_year / shock_scenario: model the methods chapter's mid-century demand
-    shock. If both are set, every window whose start_year >= shock_year is built
-    from shock_scenario's data (already the resolved scenario dict, same shape
-    as `scenario`) instead of the original `scenario`. Windows that straddle
-    shock_year (start before it, end after it) keep the pre-shock scenario for
-    their entire span; see QUESTIONS_FOR_AUTHOR.md for that open question. The
-    real shock definition (which parameters shift, and to what) is pending
-    Fernanda's answer, so shock_scenario here is just whatever scenario key the
-    caller points at; this plumbing works with any two scenarios.
+    shock (Thesis_FBR.pdf p. 78: "a shift in CDR demand is introduced in 2065...
+    This shock affects not only demand trajectory but the entire scenario
+    structure"). If both are set, every window whose start_year >= shock_year is
+    built from shock_scenario's data (already the resolved scenario dict, same
+    shape as `scenario`) instead of the original `scenario`. Windows that
+    straddle shock_year (start before it, end after it) keep the pre-shock
+    scenario for their entire span; still an open question, see
+    QUESTIONS_FOR_AUTHOR.md item 26. Note also item 27: this single-window PF
+    baseline starts at 2030, before shock_year, so combining perfect_foresight
+    with a shock currently never triggers the scenario switch - unresolved.
     """
 
     df = process_scenario_data(file_path, scenario)
@@ -824,7 +825,7 @@ if __name__ == "__main__":
 # Run with:
 # python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name>
 #
-# Perfect-foresight baseline (inertia off, single window, PF per Methods Eq. 15):
+# Perfect-foresight baseline (inertia off, single window, PF per thesis Eq. 3.21, p. 70):
 # python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name> --perfect-foresight
 #
 # Full-horizon foresight with inertia kept (the other candidate PF definition;
