@@ -135,6 +135,28 @@ def make_functions(params: Params):
             # py variable from the current window
             return model.x[i, prev_year]
     
+    def get_big_m(i):
+        """
+        Look up the technology's final-year limit for use as BIG_M in the growth
+        activation constraints below. params.limits.get() with no default returns
+        None if a Limit_{tech} column failed the substring match in
+        clean_data.select_scenario (CLAUDE.md discrepancy #7); a None BIG_M would
+        make the constraint expression raise an opaque TypeError deep inside Pyomo.
+        Raise here instead, naming the technology and year so the real cause (a
+        missing or misnamed input column) is obvious. Does not change the math:
+        the returned value is exactly what params.limits.get(...) would have
+        returned had the key existed.
+        """
+        big_m = params.limits.get((i, max(params.years)))
+        if big_m is None:
+            raise ValueError(
+                f"No Limit value found for technology '{i}' in year {max(params.years)}; "
+                "cannot compute BIG_M for the growth activation constraints. Check that "
+                f"Input_final.xlsx's Limit sheet has a column matching '{i}' and the "
+                "current scenario's level."
+            )
+        return big_m
+
     # --- Technology inertia (growth/decline caps) ---------------------------------
     # The next four functions implement the "cannot scale up or retire overnight"
     # constraint using the Big-M method: growth_active[i, t] is a binary that the
@@ -154,7 +176,7 @@ def make_functions(params: Params):
     
         max_limit_first_year = params.limits.get((i, min(params.years)), 1)
         threshold = .01 * max_limit_first_year
-        BIG_M = params.limits.get((i, max(params.years)))
+        BIG_M = get_big_m(i)
 
         # if growth active = 1 then prev value >= threshold (big deploy)
         # if growth active = 0 then prev value >= -M (no lower bound) Always satisfied, can jump (small deployment)
@@ -170,7 +192,7 @@ def make_functions(params: Params):
     
         max_limit_first_year = params.limits.get((i, min(params.years)), 1)
         threshold = .01 * max_limit_first_year
-        BIG_M = params.limits.get((i, max(params.years)))
+        BIG_M = get_big_m(i)
         epsilon = 1e-9  # strict-inequality nudge: without it, prev_value exactly at
         # threshold satisfies growth_active = 0 as well as 1, leaving the binary free
         # to take either value and making the activation ambiguous at that boundary.

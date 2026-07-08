@@ -178,6 +178,33 @@ def run(*, file_path,
     """
 
     df = process_scenario_data(file_path, scenario)
+
+    # Guard: the column selection in clean_data.select_scenario is substring-based
+    # (see its docstring, and CLAUDE.md discrepancy #7) and can silently produce a
+    # DataFrame missing an expected column, or a column that exists but is entirely
+    # blank, if a sheet's naming doesn't match what the scenario dict expects. Fail
+    # loudly here rather than letting the model build fail later with an opaque
+    # KeyError or a constraint silently defaulting to 0.
+    required_columns = ["CDR_Demand", "Storage_Capacity"]
+    for tech in technologies:
+        required_columns += [f"Cost_{tech}", f"Limit_{tech}", f"Subsidy_{tech}"]
+
+    missing = [c for c in required_columns if c not in df.columns]
+    if missing:
+        raise ValueError(
+            f"process_scenario_data output is missing required column(s): {missing}. "
+            "This usually means the substring match in clean_data.select_scenario did "
+            "not find a matching column for this scenario/technology combination."
+        )
+
+    all_null = [c for c in required_columns if df[c].isna().all()]
+    if all_null:
+        raise ValueError(
+            f"process_scenario_data output has all-null column(s): {all_null}. Check "
+            "the corresponding sheet in Input_final.xlsx and the scenario selection "
+            "in scenarios.json."
+        )
+
     df.to_excel(f"./Output/{output_folder}/{output}_Processed_CDR.xlsx", index=False)
 
     df_limits = pd.read_excel(f"./Output/{output_folder}/{output}_Processed_CDR.xlsx")
