@@ -216,3 +216,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project-specific: Gurobi license credentials and model run outputs
+gurobi.lic
+Output/
