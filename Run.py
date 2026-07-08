@@ -151,7 +151,8 @@ def run(*, file_path,
         penalty_storage,
         technology_colors,
         custom_order,output,
-        output_folder):
+        output_folder,
+        perfect_foresight=False):
     """
     The rolling-horizon engine. Steps foresight-year windows across 2030-2100 in
     increments of decision_period, building and solving a fresh Pyomo model per
@@ -162,6 +163,18 @@ def run(*, file_path,
     forward so growth/decline constraints can see across window boundaries.
     Writes {output}_Processed_CDR.xlsx, {output}_Costs_CDR.xlsx, and a stacked-area
     PNG to ./Output/{output_folder}/.
+
+    perfect_foresight: if True, skips the technology-inertia machinery entirely
+    (the growth_active/is_deployed binaries and every constraint block tied to
+    them), leaving a pure LP with demand, storage, and tech-limit constraints
+    still active. This is the PF baseline for gamma = cost_LF / cost_PF (Methods
+    Eq. 15): called with foresight = decision_period = 71 from __main__, it
+    produces a single full-horizon window with no inertia, i.e. "knows the
+    future, adjusts annually, no inertia" per CLAUDE.md. To instead run the
+    *other* reading of perfect foresight, full-horizon foresight WITH inertia
+    kept, call run() with foresight = decision_period = 71 and leave
+    perfect_foresight = False; see QUESTIONS_FOR_AUTHOR.md for the open question
+    on which definition the thesis uses.
     """
 
     df = process_scenario_data(file_path, scenario)
@@ -218,8 +231,12 @@ def run(*, file_path,
             model.unmet_cdr = pyo.Var(model.T, domain=pyo.NonNegativeReals) #Unmet CDR demand
 
             # ✅ Binary activation variables for constraints
-            model.growth_active = pyo.Var(model.I, model.T, domain=pyo.Binary)
-            model.is_deployed = pyo.Var(model.I, model.T, domain=pyo.Binary)
+            # Skipped under perfect_foresight: these binaries only exist to gate the
+            # inertia constraints below, and declaring them with nothing constraining
+            # them would just add unused integer variables to the solve.
+            if not perfect_foresight:
+                model.growth_active = pyo.Var(model.I, model.T, domain=pyo.Binary)
+                model.is_deployed = pyo.Var(model.I, model.T, domain=pyo.Binary)
 
             # ✅ Objective Function ===
             fns = make_functions(params)
@@ -227,55 +244,61 @@ def run(*, file_path,
 
             iis_mapping = {}
             gurobi_mapping = {}
-            # ✅ Constraint 1: Growth Constraints (Declared Before Solving)
-            model.growth_activation_lower = pyo.ConstraintList()
-            iis_mapping['growth_activation_lower'] = {}
-            counter = 1
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["growth_activation_lower"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.growth_activation_lower.add(expr = expr)
-                        iis_mapping['growth_activation_lower'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("growth_activation_lower", (i, t))
-                        counter += 1
 
-            model.growth_activation_upper = pyo.ConstraintList()
-            iis_mapping['growth_activation_upper'] = {}
-            counter = 1
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["growth_activation_upper"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.growth_activation_upper.add(expr = expr)
-                        iis_mapping['growth_activation_upper'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("growth_activation_upper", (i, t))
-                        counter += 1
+            # ✅ Constraints 1-4: technology inertia (growth/decline caps). Skipped
+            # entirely under perfect_foresight, since these are exactly the
+            # constraints that make the model a MILP instead of a pure LP; see
+            # toy_pf.py for a small-scale demonstration of why that matters.
+            if not perfect_foresight:
+                # ✅ Constraint 1: Growth Constraints (Declared Before Solving)
+                model.growth_activation_lower = pyo.ConstraintList()
+                iis_mapping['growth_activation_lower'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["growth_activation_lower"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.growth_activation_lower.add(expr = expr)
+                            iis_mapping['growth_activation_lower'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("growth_activation_lower", (i, t))
+                            counter += 1
 
-            model.enforce_growth = pyo.ConstraintList()
-            iis_mapping['enforce_growth'] = {}
-            counter = 1            
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["enforce_growth"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.enforce_growth.add(expr = expr)
-                        iis_mapping['enforce_growth'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("enforce_growth", (i, t))
-                        counter += 1
+                model.growth_activation_upper = pyo.ConstraintList()
+                iis_mapping['growth_activation_upper'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["growth_activation_upper"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.growth_activation_upper.add(expr = expr)
+                            iis_mapping['growth_activation_upper'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("growth_activation_upper", (i, t))
+                            counter += 1
 
-            # ✅ Constraint 4: Decline Constraint
-            model.enforce_decline = pyo.ConstraintList()
-            iis_mapping['enforce_decline'] = {}
-            counter = 1            
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["enforce_decline"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.enforce_decline.add(expr = expr)
-                        iis_mapping['enforce_decline'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("enforce_decline", (i, t))
-                        counter += 1                        
+                model.enforce_growth = pyo.ConstraintList()
+                iis_mapping['enforce_growth'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["enforce_growth"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.enforce_growth.add(expr = expr)
+                            iis_mapping['enforce_growth'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("enforce_growth", (i, t))
+                            counter += 1
+
+                # ✅ Constraint 4: Decline Constraint
+                model.enforce_decline = pyo.ConstraintList()
+                iis_mapping['enforce_decline'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["enforce_decline"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.enforce_decline.add(expr = expr)
+                            iis_mapping['enforce_decline'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("enforce_decline", (i, t))
+                            counter += 1
 
             # ✅  Constraint 5: Avoiding excess storage
             model.excess_storage_constraint = pyo.ConstraintList()
@@ -315,41 +338,45 @@ def run(*, file_path,
                         gurobi_mapping[counter] = ("tech_limit_constraint", (i, t))
                         counter += 1
 
-            model.min_deploy_lower = pyo.ConstraintList()
-            iis_mapping['min_deploy_lower'] = {}  
-            counter = 1               
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["min_deploy_lower"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.min_deploy_lower.add(expr = expr)            
-                        iis_mapping['min_deploy_lower'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("min_deploy_lower", (i, t))
-                        counter += 1
+            # ✅ Constraints tied to is_deployed: same reason as the growth/decline
+            # block above, skipped entirely under perfect_foresight since
+            # is_deployed is not even declared in that case.
+            if not perfect_foresight:
+                model.min_deploy_lower = pyo.ConstraintList()
+                iis_mapping['min_deploy_lower'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["min_deploy_lower"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.min_deploy_lower.add(expr = expr)
+                            iis_mapping['min_deploy_lower'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("min_deploy_lower", (i, t))
+                            counter += 1
 
-            model.min_deploy_upper = pyo.ConstraintList()
-            iis_mapping['min_deploy_upper'] = {}  
-            counter = 1               
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["min_deploy_upper"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.min_deploy_upper.add(expr = expr)            
-                        iis_mapping['min_deploy_upper'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("min_deploy_upper", (i, t))
-                        counter += 1
+                model.min_deploy_upper = pyo.ConstraintList()
+                iis_mapping['min_deploy_upper'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["min_deploy_upper"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.min_deploy_upper.add(expr = expr)
+                            iis_mapping['min_deploy_upper'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("min_deploy_upper", (i, t))
+                            counter += 1
 
-            model.deploy_growth = pyo.ConstraintList()
-            iis_mapping['deploy_growth'] = {}  
-            counter = 1               
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["deploy_growth"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.deploy_growth.add(expr = expr)            
-                        iis_mapping['deploy_growth'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("deploy_growth", (i, t))
-                        counter += 1
+                model.deploy_growth = pyo.ConstraintList()
+                iis_mapping['deploy_growth'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["deploy_growth"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.deploy_growth.add(expr = expr)
+                            iis_mapping['deploy_growth'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("deploy_growth", (i, t))
+                            counter += 1
 
             # === Solve Optimization ===
 
@@ -622,6 +649,10 @@ if __name__ == "__main__":
     parser.add_argument("-i", "--input", help="Input file", required=True)
     parser.add_argument("-o", "--output", help="Output Scenario", required=True)
     parser.add_argument("-s", "--scenario", help="Scenario choice", required=True)
+    parser.add_argument("--perfect-foresight", action="store_true",
+                         help="Run the perfect-foresight baseline: single 2030-2100 "
+                              "window, inertia constraints off (pure LP). Overrides "
+                              "foresight/decision_period to 71/71.")
     args = parser.parse_args()
     # Use a different name than the built-in `input` to avoid shadowing
     # the Python built-in function. This prevents accidental bugs when
@@ -663,6 +694,12 @@ if __name__ == "__main__":
     foresight = 70
     decision_period=35
 
+    if args.perfect_foresight:
+        # Single window covering the full horizon; see run()'s perfect_foresight
+        # docstring for what this does and does not turn off.
+        foresight = 71
+        decision_period = 71
+
     discount_rate = 0.05
     penalty_cdr = 500000000 #$/MtCO2 = $500 Millions/Mt
     penalty_storage = 500000000 #$/MtCO2 = $500 Millions/Mt
@@ -694,9 +731,18 @@ if __name__ == "__main__":
         penalty_storage = penalty_storage,
         technology_colors = technology_colors,
         custom_order = custom_order,
-        output = output, 
-        output_folder = output_folder
+        output = output,
+        output_folder = output_folder,
+        perfect_foresight = args.perfect_foresight
     )
 
 # Run with:
 # python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name>
+#
+# Perfect-foresight baseline (inertia off, single window, PF per Methods Eq. 15):
+# python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name> --perfect-foresight
+#
+# Full-horizon foresight with inertia kept (the other candidate PF definition;
+# see QUESTIONS_FOR_AUTHOR.md): same command without --perfect-foresight, but
+# foresight and decision_period would need to be exposed as CLI args to reach
+# 71/71 without editing the hardcoded values above.
