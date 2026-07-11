@@ -38,7 +38,7 @@ if __name__ == "__main__":
     custom_order = ['AR', 'BC' , 'EW','BECCS', 'OAE', 'DACCS']
     
     # ARGS ------------------------------------------------------------------------
-    with open("scenarios_high.json", "r") as f:
+    with open("scenarios.json", "r") as f:
         scenarios = json.load(f)
 
     if scenario_choice in scenarios:
