@@ -549,6 +549,11 @@ def run(*, file_path,
                         penalty_storage_cost = (params.penalty_storage * pyo.value(model.excess_storage[t]))/ 1e6 # $/MtCO2 * MtCO2/MtCO2 = $/MtCO2
                         penalty_cost = penalty_demand_cost + penalty_storage_cost
                         total_cost = (params.cost.get((i, t),0) * optimized_value/ 1e6)  # $/MtCO₂ × MtCO₂ (1/MtCO2) = $/MtCO2
+                        # Effective subsidy, mirroring the objective's max(cost - subsidy, 0)
+                        # floor: a subsidy can never push a row's net cost below zero, so the
+                        # recorded subsidy is capped at the row's gross unit cost.
+                        subsidy_cost = (min(params.subsidy.get((i, t), 0), params.cost.get((i, t), 0))
+                                        * optimized_value / 1e6)
 
                         # save result
                         detailed_costs.append({
@@ -559,6 +564,7 @@ def run(*, file_path,
                             "Limits": params.limits[i, t],
                             "Optimized Deployment (MtCO₂)": optimized_value,
                             "Total Cost ($M)": total_cost,
+                            "Subsidy ($M)": subsidy_cost,
                             "Penalty Demand": penalty_demand_cost if t not in penalty_demand else 0,
                             "Penalty Storage": penalty_storage_cost if t not in penalty_estorage else 0,
                             "Source": "Optimized"
@@ -611,6 +617,10 @@ def run(*, file_path,
                     )
 
                     extrap_total_cost = unit_cost * extrap_deployment / 1e6
+                    # Same effective-subsidy cap as the Optimized branch, but against the
+                    # extrapolated row's own unit cost.
+                    extrap_subsidy_cost = (min(params.subsidy.get((i, y), 0), unit_cost)
+                                           * extrap_deployment / 1e6)
 
                     detailed_costs.append({
                         "Year": y,
@@ -620,6 +630,7 @@ def run(*, file_path,
                         "Limits": params.limits[i, y],
                         "Optimized Deployment (MtCO₂)": extrap_deployment,
                         "Total Cost ($M)": extrap_total_cost,
+                        "Subsidy ($M)": extrap_subsidy_cost,
                         "Penalty Demand": 0,
                         "Penalty Storage": 0,
                         "Source": "Extrapolated"

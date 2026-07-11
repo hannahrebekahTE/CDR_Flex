@@ -29,24 +29,23 @@ columns Year, Technology, Demand, Storage Capacity, Limits,
 Optimized Deployment (MtCO2), Total Cost ($M), Penalty Demand, Penalty
 Storage, Source.
 
-CAVEAT for subsidy runs (2026-07-08): "Total Cost ($M)" is computed from
-params.cost alone (Run.py:551, `params.cost.get((i, t), 0) * optimized_value`),
-never params.cost - params.subsidy. The subsidy only affects the optimizer's
-decisions internally (functions_params.total_cost nets it out for the
-objective); the net-of-subsidy figure is never written to the output file, so
-this script's gamma/cost_uplift columns are GROSS cost for any run made with
---subsidy or a subsidy-populated input file, and will make a subsidy look like
-a cost increase rather than a saving whenever it induces more deployment. To
-get a true net-of-subsidy comparison, re-derive each row's subsidy rate with
-clean_data.process_scenario_data(input_file, scenario) and subtract
-rate * deployment (discounted the same way) from the gross figure - this
-script does not do that automatically yet, since the Costs file alone doesn't
-record which input file/scenario produced it.
+Subsidy handling (fixed 2026-07-09; formerly a documented gross-only gap):
+Run.py now writes a "Subsidy ($M)" column into *_Costs_CDR.xlsx, recording
+each row's EFFECTIVE subsidy min(params.subsidy, params.cost) * deployment,
+mirroring the objective's max(cost - subsidy, 0) floor in
+functions_params.total_cost. This script discounts that column identically
+to costs and reports gross cost, subsidy outlay, and net cost per run;
+gamma and cost uplift are computed from NET cost. Files that predate the
+column get net = gross and a printed warning naming them: if such a file
+came from a --subsidy run or a subsidy-populated input file, its gamma is
+gross and overstated, and the run should be regenerated with the current
+Run.py rather than trusted.
 
 Output, written to Output/Analysis/:
-- gamma_summary.csv and a printed table: one row per run, with total
-  discounted cost (2030 dollars), total penalty cost, cumulative unmet demand
-  (Mt), gamma = run cost / PF cost, and cost uplift in dollars and percent.
+- gamma_summary.csv and a printed table: one row per run, with gross
+  discounted cost, subsidy outlay, and net discounted cost (all 2030
+  dollars), total penalty cost, cumulative unmet demand (Mt),
+  gamma = net run cost / net PF cost, and cost uplift in dollars and percent.
 - cost_uplift_by_foresight.png: a bar chart of cost uplift (%) across runs
   that follow the main.py sweep naming convention.
 
@@ -73,9 +72,17 @@ def discount_to_base(df):
     """Return a copy of df with a Discounted Cost ($M) column: each row's
     (undiscounted) Total Cost ($M) discounted from its own Year back to
     BASE_YEAR at DISCOUNT_RATE, so rows from any year are on the same
-    2030-dollar basis before being summed."""
+    2030-dollar basis before being summed. When the file carries the
+    "Subsidy ($M)" column (written by Run.py since 2026-07-09), it is
+    discounted identically into Discounted Subsidy ($M); older files get a
+    zero column and are reported as un-nettable by summarize_run."""
     df = df.copy()
-    df["Discounted Cost ($M)"] = df["Total Cost ($M)"] / (1 + DISCOUNT_RATE) ** (df["Year"] - BASE_YEAR)
+    factor = (1 + DISCOUNT_RATE) ** (df["Year"] - BASE_YEAR)
+    df["Discounted Cost ($M)"] = df["Total Cost ($M)"] / factor
+    if "Subsidy ($M)" in df.columns:
+        df["Discounted Subsidy ($M)"] = df["Subsidy ($M)"] / factor
+    else:
+        df["Discounted Subsidy ($M)"] = 0.0
     return df
 
 
@@ -99,9 +106,12 @@ def summarize_run(path):
     """Read one *_Costs_CDR.xlsx file and compute its discounted total cost,
     total penalty cost, and cumulative unmet demand."""
     df = pd.read_excel(path)
+    has_subsidy_col = "Subsidy ($M)" in df.columns
     df = discount_to_base(df)
 
     total_discounted_cost = df["Discounted Cost ($M)"].sum()
+    total_subsidy_outlay = df["Discounted Subsidy ($M)"].sum()
+    total_net_cost = total_discounted_cost - total_subsidy_outlay
     total_penalty_cost = (df["Penalty Demand"] + df["Penalty Storage"]).sum()
 
     # Demand is repeated once per technology row for a given year (it is not
@@ -121,7 +131,10 @@ def summarize_run(path):
         "growth_rate_pct": params["growth_rate_pct"] if params else None,
         "foresight": params["foresight"] if params else None,
         "decision_period": params["decision_period"] if params else None,
-        "total_discounted_cost_M": total_discounted_cost,
+        "gross_discounted_cost_M": total_discounted_cost,
+        "subsidy_outlay_M": total_subsidy_outlay,
+        "net_discounted_cost_M": total_net_cost,
+        "has_subsidy_column": has_subsidy_col,
         "total_penalty_cost_M": total_penalty_cost,
         "cumulative_unmet_demand_Mt": cumulative_unmet_demand,
     }
@@ -149,11 +162,21 @@ def main():
             f"No run named '{args.pf_name}' found among {sorted(summary['run'])}. "
             "Run `python Run.py ... --perfect-foresight -o pf_baseline` first (Task 2)."
         )
-    pf_cost = pf_rows.iloc[0]["total_discounted_cost_M"]
+    pf_cost = pf_rows.iloc[0]["net_discounted_cost_M"]
 
-    summary["gamma"] = summary["total_discounted_cost_M"] / pf_cost
-    summary["cost_uplift_M"] = summary["total_discounted_cost_M"] - pf_cost
+    # gamma and uplift compare NET (after-subsidy) costs, so a subsidy that
+    # lowers a run's effective cost shows up as a saving rather than being
+    # misread as a cost increase (the pre-2026-07-09 gross-only behavior).
+    summary["gamma"] = summary["net_discounted_cost_M"] / pf_cost
+    summary["cost_uplift_M"] = summary["net_discounted_cost_M"] - pf_cost
     summary["cost_uplift_pct"] = 100 * summary["cost_uplift_M"] / pf_cost
+
+    legacy = summary[~summary["has_subsidy_column"]]["run"].tolist()
+    if legacy:
+        print("\nWARNING: these files predate Run.py's 'Subsidy ($M)' column and are "
+              f"treated as unsubsidized (net = gross): {legacy}. If any of them was a "
+              "--subsidy run or used a subsidy-populated input file, its gamma is GROSS "
+              "and overstated; re-run it with the current Run.py to get net figures.")
     summary = summary.sort_values(["foresight", "decision_period", "growth_rate_pct", "run"], na_position="last")
 
     out_dir = Path(args.output_folder)
