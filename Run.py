@@ -6,7 +6,29 @@ from functions_params import make_functions, Params
 import argparse
 import numpy as np
 import os
+import json
+import subprocess
+from datetime import datetime, timezone
 from pyomo.core.expr.visitor import expression_to_string
+
+def _get_git_commit_info():
+    """Return (short_hash, is_dirty) for the repo containing this file.
+
+    Best-effort only: returns (None, None) if git isn't available or this
+    file isn't in a git repo (e.g. a copied-out Output folder), so a missing
+    git binary never breaks a run over a metadata nicety.
+    """
+    repo_dir = os.path.dirname(os.path.abspath(__file__))
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=repo_dir, text=True
+        ).strip()
+        dirty = bool(subprocess.check_output(
+            ["git", "status", "--porcelain"], cwd=repo_dir, text=True
+        ).strip())
+        return commit, dirty
+    except Exception:
+        return None, None
 
 def extrapolate_missing_years(solved_values, technologies, missing_years, df_limits, max_growth, max_decline):
 
@@ -504,6 +526,32 @@ def run(*, file_path,
     detailed_df = pd.DataFrame(detailed_costs)
     detailed_df = extrapolate_penalty(detailed_df, penalty_cdr, penalty_storage, storage_based_technologies)
     detailed_df.to_excel(f"./Output/{output_folder}/{output}_Costs_CDR.xlsx", index=False)
+
+    # === Run manifest (provenance) ===
+    # Every field the F-Model Run Tracker asks for, captured at run time
+    # instead of reconstructed afterward from source code or a note.
+    git_commit, git_dirty = _get_git_commit_info()
+    manifest = {
+        "run_id": output,
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "git_commit": git_commit,
+        "git_dirty": git_dirty,
+        "solver": "gurobi",
+        "solver_version": ".".join(str(part) for part in solver.version()),
+        "input_file": file_path,
+        "scenario": scenario,
+        "foresight": foresight,
+        "decision_period": decision_period,
+        "discount_rate": discount_rate,
+        "max_growth_rate": max_growth_rate,
+        "min_decline_rate": min_decline_rate,
+        "penalty_cdr": penalty_cdr,
+        "penalty_storage": penalty_storage,
+        "technologies": technologies,
+        "storage_based_technologies": storage_based_technologies,
+    }
+    with open(f"./Output/{output_folder}/{output}_run_manifest.json", "w") as f:
+        json.dump(manifest, f, indent=2)
 
     # === Visualization ===
     pivot_df = (optimized_results.pivot(index="Year", columns="Technology", values="Optimized Deployment")
