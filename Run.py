@@ -563,6 +563,16 @@ def run(*, file_path,
     demand_penalty_by_year = detailed_df.groupby("Year")["Penalty Demand"].sum()
     storage_penalty_by_year = detailed_df.groupby("Year")["Penalty Storage"].sum()
 
+    # Standard single-base-year NPV, discounting every row back to the run's
+    # global start year rather than each rolling window's own start (which is
+    # what gross_discounted_cost_accum / per_window_objective_M reflects). No
+    # window-boundary reconstruction needed here -- just Year vs. min(years).
+    # See the cost_discounting_note below for why these two numbers differ.
+    global_base_year = min(years)
+    global2030_npv_cost = (
+        detailed_df["Total Cost ($M)"] / ((1 + discount_rate) ** (detailed_df["Year"] - global_base_year))
+    ).sum()
+
     # === Run manifest (provenance) ===
     # Every field the F-Model Run Tracker asks for, captured at run time
     # instead of reconstructed afterward from source code or a note.
@@ -586,7 +596,20 @@ def run(*, file_path,
         "technologies": technologies,
         "storage_based_technologies": storage_based_technologies,
         "results": {
-            "gross_discounted_cost_M": gross_discounted_cost_accum,
+            "per_window_objective_M": gross_discounted_cost_accum,
+            "global2030_npv_M": global2030_npv_cost,
+            "cost_discounting_note": (
+                "per_window_objective_M and global2030_npv_M differ (~6.6x for RunA) "
+                "because functions_params.py's total_cost() sets base_year = min(model.T), "
+                "which resets to each rolling window's own start year rather than a single "
+                "global base. per_window_objective_M is what the solver actually optimizes "
+                "against, window by window; global2030_npv_M is the standard single-base-year "
+                "NPV and matches the F-Model Run Tracker's existing 'gross discounted cost' "
+                "figures exactly. See the addendum in "
+                "'CDR-Flex Demand-Penalty Reconciliation -- 2026-07-22.md' and "
+                "QUESTIONS_FOR_AUTHOR.md item 29 for the full mechanism and why this is "
+                "not just a reporting choice."
+            ),
             "detailed_costs_duplicate_year_tech_rows": int(detailed_dupes.sum()),
             "cumulative_unmet_demand_MtCO2": float(unmet_by_year.sum()),
             "peak_annual_unmet_MtCO2": float(unmet_by_year.max()) if not unmet_by_year.empty else 0.0,
