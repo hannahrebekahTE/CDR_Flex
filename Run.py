@@ -166,6 +166,12 @@ def run(*, file_path,
     start_years = list(range(min(years), max(years) + 1, decision_period))
     infeasible_periods = []
     detailed_costs = []
+    # Running total of gross (pre-subsidy) discounted cost across the whole
+    # run. Incremented only inside the `start_year <= t < commit_year` guard
+    # below (see the manifest section near the end of this function for why
+    # that guard specifically, not `for t in model.T`, is what keeps this
+    # from double-counting lookahead years a later window re-solves).
+    gross_discounted_cost_accum = 0.0
 
     for start_year in start_years:
         # Ensure the last window covers all remaining years
@@ -423,6 +429,13 @@ def run(*, file_path,
                         penalty_cost = penalty_demand_cost + penalty_storage_cost
                         total_cost = (params.cost.get((i, t),0) * optimized_value/ 1e6)  # $/MtCO₂ × MtCO₂ (1/MtCO2) = $/MtCO2
 
+                        # Gross (pre-subsidy) discounted cost, same base_year (start_year)
+                        # and t as the objective in functions_params.py's total_cost() uses.
+                        # This line must stay inside the start_year <= t < commit_year guard
+                        # above -- moving it to the outer `for t in model.T` loop would sum
+                        # lookahead years a later window re-solves and commits, double-counting.
+                        gross_discounted_cost_accum += total_cost / ((1 + discount_rate) ** (t - start_year))
+
                         # save result
                         detailed_costs.append({
                             "Year": t,
@@ -527,6 +540,29 @@ def run(*, file_path,
     detailed_df = extrapolate_penalty(detailed_df, penalty_cdr, penalty_storage, storage_based_technologies)
     detailed_df.to_excel(f"./Output/{output_folder}/{output}_Costs_CDR.xlsx", index=False)
 
+    # === Manifest results (tripwire first) ===
+    # Direct check for the double-count failure mode the gross-cost accumulator
+    # above is designed to avoid: if any (Year, Technology) pair appears more
+    # than once here, a window boundary overlapped and gross_discounted_cost_accum
+    # is not trustworthy.
+    detailed_dupes = detailed_df.duplicated(subset=["Year", "Technology"], keep=False)
+    if detailed_dupes.any():
+        print(f"⚠️ {detailed_dupes.sum()} duplicate (Year, Technology) rows in detailed_costs "
+              f"-- gross_discounted_cost_accum is likely double-counted. Investigate before trusting it.")
+
+    # Penalty columns are written once per year, to whichever technology's row
+    # the solve loop processed first for that year -- not to every row, and not
+    # reliably the row groupby treats as "first" (that follows Technology's sort
+    # order, not solve order). Sum across the year's six rows: the other five
+    # are 0, so .sum() recovers the single written value; .first() can silently
+    # pick a zero row instead. Demand, by contrast, genuinely is the same value
+    # on every row for a given year, so .first() is correct there specifically.
+    demand_by_year = detailed_df.groupby("Year")["Demand"].first()
+    deployment_by_year = detailed_df.groupby("Year")["Optimized Deployment (MtCO₂)"].sum()
+    unmet_by_year = (demand_by_year - deployment_by_year).clip(lower=0)
+    demand_penalty_by_year = detailed_df.groupby("Year")["Penalty Demand"].sum()
+    storage_penalty_by_year = detailed_df.groupby("Year")["Penalty Storage"].sum()
+
     # === Run manifest (provenance) ===
     # Every field the F-Model Run Tracker asks for, captured at run time
     # instead of reconstructed afterward from source code or a note.
@@ -549,6 +585,22 @@ def run(*, file_path,
         "penalty_storage": penalty_storage,
         "technologies": technologies,
         "storage_based_technologies": storage_based_technologies,
+        "results": {
+            "gross_discounted_cost_M": gross_discounted_cost_accum,
+            "detailed_costs_duplicate_year_tech_rows": int(detailed_dupes.sum()),
+            "cumulative_unmet_demand_MtCO2": float(unmet_by_year.sum()),
+            "peak_annual_unmet_MtCO2": float(unmet_by_year.max()) if not unmet_by_year.empty else 0.0,
+            "peak_unmet_year": int(unmet_by_year.idxmax()) if unmet_by_year.max() > 0 else None,
+            "total_demand_penalty_M": float(demand_penalty_by_year.sum()),
+            "total_storage_penalty_M": float(storage_penalty_by_year.sum()),
+            "subsidy_savings_M": None,
+            "subsidy_savings_note": (
+                "Not computable from a single run: subsidy changes the optimal "
+                "deployment path itself, not just a fixed dollar offset. Requires "
+                "comparing against a paired run at the same demand level with "
+                "subsidy off -- see experiments/subsidy_experiment.py."
+            ),
+        },
     }
     with open(f"./Output/{output_folder}/{output}_run_manifest.json", "w") as f:
         json.dump(manifest, f, indent=2)
