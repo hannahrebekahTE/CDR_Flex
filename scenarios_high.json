@@ -1,7 +1,7 @@
 {
     "high": {
-        "CDR_Demand": "High",  
-        "Storage_Capacity": "High",  
+        "CDR_Demand": "High",
+        "Storage_Capacity": "High",
         "Cost": {
             "DACCS": "Medium",
             "BECCS": "Medium",
@@ -17,7 +17,7 @@
             "AR": "High",
             "BC": "High",
             "EW": "High"
-        }, 
+        },
         "Subsidy": {
             "DACCS": "High",
             "BECCS": "High",
@@ -27,10 +27,9 @@
             "EW": "High"
         }
     },
-
     "low": {
-        "CDR_Demand": "Low",  
-        "Storage_Capacity": "Low",  
+        "CDR_Demand": "Low",
+        "Storage_Capacity": "Low",
         "Cost": {
             "DACCS": "High",
             "BECCS": "High",
@@ -56,13 +55,124 @@
             "EW": "Low"
         }
     },
-
     "mod": {
-        "CDR_Demand": "Medium",  
-        "Storage_Capacity": "Medium",  
+        "CDR_Demand": "Medium",
+        "Storage_Capacity": "Medium",
         "Cost": {
             "DACCS": "Medium",
             "BECCS": "Medium",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        },
+        "Limit": {
+            "DACCS": "High",
+            "BECCS": "High",
+            "OAE": "High",
+            "AR": "High",
+            "BC": "High",
+            "EW": "High"
+        },
+        "Subsidy": {
+            "DACCS": "Medium",
+            "BECCS": "Medium",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        }
+    },
+    "nes_full": {
+        "CDR_Demand": "Medium",
+        "Storage_Capacity": "Medium",
+        "Cost": {
+            "DACCS": "Low",
+            "BECCS": "Low",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        },
+        "Limit": {
+            "DACCS": "High",
+            "BECCS": "High",
+            "OAE": "High",
+            "AR": "High",
+            "BC": "High",
+            "EW": "High"
+        },
+        "Subsidy": {
+            "DACCS": "Medium",
+            "BECCS": "Medium",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        }
+    },
+    "nes_partial": {
+        "CDR_Demand": "Medium",
+        "Storage_Capacity": "Medium",
+        "Cost": {
+            "DACCS": "Medium",
+            "BECCS": "Medium",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        },
+        "Limit": {
+            "DACCS": "Medium",
+            "BECCS": "Medium",
+            "OAE": "High",
+            "AR": "High",
+            "BC": "High",
+            "EW": "High"
+        },
+        "Subsidy": {
+            "DACCS": "Medium",
+            "BECCS": "Medium",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        }
+    },
+    "nes_delayed": {
+        "CDR_Demand": "Medium",
+        "Storage_Capacity": "Low",
+        "Cost": {
+            "DACCS": "High",
+            "BECCS": "High",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        },
+        "Limit": {
+            "DACCS": "Low",
+            "BECCS": "Low",
+            "OAE": "High",
+            "AR": "High",
+            "BC": "High",
+            "EW": "High"
+        },
+        "Subsidy": {
+            "DACCS": "Medium",
+            "BECCS": "Medium",
+            "OAE": "Medium",
+            "AR": "Medium",
+            "BC": "Medium",
+            "EW": "Medium"
+        }
+    },
+    "nes_shock": {
+        "CDR_Demand": "Medium",
+        "Storage_Capacity": "Medium",
+        "Cost": {
+            "DACCS": "Low",
+            "BECCS": "Low",
             "OAE": "Medium",
             "AR": "Medium",
             "BC": "Medium",
