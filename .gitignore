@@ -224,4 +224,5 @@ __marimo__/
 
 # Project-specific: Gurobi license credentials and model run outputs
 gurobi.lic
-Output/
+Output/*
+!Output/SubsidyTest/
