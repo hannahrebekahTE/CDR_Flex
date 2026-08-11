@@ -31,6 +31,18 @@ def _get_git_commit_info():
         return None, None
 
 def extrapolate_missing_years(solved_values, technologies, missing_years, df_limits, max_growth, max_decline):
+    """
+    Fill in deployment for years between windows that the optimizer never solved
+    directly (the "blind" gap that opens up when decision_period > foresight, so a
+    window commits further ahead than it can see). Extrapolates a straight line
+    from the last two solved years, then clamps it: below by the decline rate,
+    above by the growth rate (or, if the technology just switched on from zero,
+    by continuing the same linear increment instead of a multiplicative rate,
+    since multiplying zero-adjacent values by max_growth barely moves them), and
+    finally by that year's technology limit. Below the 1% activation threshold
+    with a non-increasing slope, snaps to exactly 0 rather than leaving a tiny
+    nonzero residual.
+    """
 
     extrapolated = {tech: {} for tech in technologies}
 
@@ -86,6 +98,14 @@ def extrapolate_missing_years(solved_values, technologies, missing_years, df_lim
     return extrapolated
 
 def last_known_unit_cost(detailed_costs, tech, year):
+    """
+    Look back through already-recorded detailed_costs for the most recent year
+    (at or before `year`) where this technology had nonzero optimized deployment,
+    and return its implied $/MtCO2 unit cost. Used to price extrapolated years,
+    which have a deployment value (from extrapolate_missing_years) but were never
+    solved by the optimizer, so there is no model.x or params.cost lookup for them
+    directly tied to that year's window. Returns 0 if no such year exists.
+    """
     years = [
         d["Year"] for d in detailed_costs
         if d["Technology"] == tech and d["Year"] <= year
@@ -101,6 +121,15 @@ def last_known_unit_cost(detailed_costs, tech, year):
     return 0
 
 def extrapolate_penalty(df, penalty_cdr, penalty_storage, storage_techs):
+    """
+    Assign demand and storage penalties to extrapolated years after the fact.
+    Optimized years get their penalties from model.unmet_cdr / model.excess_storage
+    directly in the solve loop below, but extrapolated years never went through the
+    solver, so there is no such variable to read. This recomputes the same penalty
+    logic from the extrapolated deployment totals and writes it onto the first row
+    for each extrapolated year (one row per technology exists per year, but the
+    penalty is a per-year, not per-technology, quantity).
+    """
     # Demand penalty: total deployment < demand
     year_stats = (df.sort_values("Year").groupby("Year", as_index=True)
         .agg(
@@ -143,10 +172,74 @@ def run(*, file_path,
         penalty_cdr,
         penalty_storage,
         technology_colors,
-        custom_order,output, 
-        output_folder):
+        custom_order,output,
+        output_folder,
+        perfect_foresight=False,
+        shock_year=None,
+        shock_scenario=None):
+    """
+    The rolling-horizon engine. Steps foresight-year windows across 2030-2100 in
+    increments of decision_period, building and solving a fresh Pyomo model per
+    window (see functions_params.make_functions for the objective and constraints).
+    Only the years through commit_year are kept as final results; the rest of a
+    window's solved years exist only to inform the objective's foresight and are
+    re-solved by the next window. previous_decision carries committed deployment
+    forward so growth/decline constraints can see across window boundaries.
+    Writes {output}_Processed_CDR.xlsx, {output}_Costs_CDR.xlsx, and a stacked-area
+    PNG to ./Output/{output_folder}/.
+
+    perfect_foresight: if True, skips the technology-inertia machinery entirely
+    (the growth_active/is_deployed binaries and every constraint block tied to
+    them), leaving a pure LP with demand, storage, and tech-limit constraints
+    still active. This is the PF baseline for gamma = x / x_PF (thesis Eq. 3.21,
+    p. 70): called with foresight = decision_period = 71 from __main__, it
+    produces a single full-horizon window with no inertia. Confirmed against
+    Thesis_FBR.pdf p. 70: "perfect foresight plus unconstrained growth is used
+    as a perfect conditions scenario baseline" - i.e. PF = full horizon AND
+    inertia off together, exactly what this flag does. See QUESTIONS_FOR_AUTHOR.md
+    section A for the citation trail; no longer an open question.
+
+    shock_year / shock_scenario: model the methods chapter's mid-century demand
+    shock (Thesis_FBR.pdf p. 78: "a shift in CDR demand is introduced in 2065...
+    This shock affects not only demand trajectory but the entire scenario
+    structure"). If both are set, every window whose start_year >= shock_year is
+    built from shock_scenario's data (already the resolved scenario dict, same
+    shape as `scenario`) instead of the original `scenario`. Windows that
+    straddle shock_year (start before it, end after it) keep the pre-shock
+    scenario for their entire span; still an open question, see
+    QUESTIONS_FOR_AUTHOR.md item 26. Note also item 27: this single-window PF
+    baseline starts at 2030, before shock_year, so combining perfect_foresight
+    with a shock currently never triggers the scenario switch - unresolved.
+    """
 
     df = process_scenario_data(file_path, scenario)
+
+    # Guard: the column selection in clean_data.select_scenario is substring-based
+    # (see its docstring, and CLAUDE.md discrepancy #7) and can silently produce a
+    # DataFrame missing an expected column, or a column that exists but is entirely
+    # blank, if a sheet's naming doesn't match what the scenario dict expects. Fail
+    # loudly here rather than letting the model build fail later with an opaque
+    # KeyError or a constraint silently defaulting to 0.
+    required_columns = ["CDR_Demand", "Storage_Capacity"]
+    for tech in technologies:
+        required_columns += [f"Cost_{tech}", f"Limit_{tech}", f"Subsidy_{tech}"]
+
+    missing = [c for c in required_columns if c not in df.columns]
+    if missing:
+        raise ValueError(
+            f"process_scenario_data output is missing required column(s): {missing}. "
+            "This usually means the substring match in clean_data.select_scenario did "
+            "not find a matching column for this scenario/technology combination."
+        )
+
+    all_null = [c for c in required_columns if df[c].isna().all()]
+    if all_null:
+        raise ValueError(
+            f"process_scenario_data output has all-null column(s): {all_null}. Check "
+            "the corresponding sheet in Input_final.xlsx and the scenario selection "
+            "in scenarios.json."
+        )
+
     df.to_excel(f"./Output/{output_folder}/{output}_Processed_CDR.xlsx", index=False)
 
     df_limits = pd.read_excel(f"./Output/{output_folder}/{output}_Processed_CDR.xlsx")
@@ -155,7 +248,20 @@ def run(*, file_path,
     df_long["Technology"] = df_long["Technology"].str.replace("Limit_", "", regex=False)
 
     years = sorted(df["Year"].tolist())
-    
+
+    # If a shock is configured, build the post-shock DataFrame once up front (not
+    # per window) and validate it with the same column guard as the main df, so a
+    # bad shock scenario fails immediately instead of surfacing mid-loop.
+    df_shock = None
+    if shock_year is not None and shock_scenario is not None:
+        df_shock = process_scenario_data(file_path, shock_scenario)
+        missing_shock = [c for c in required_columns if c not in df_shock.columns]
+        if missing_shock:
+            raise ValueError(
+                f"process_scenario_data output for the shock scenario is missing "
+                f"required column(s): {missing_shock}."
+            )
+
     # === Initialize Results Storage ===
     results = []
     #previous_decision = {i: {t: 0 for t in years} for i in technologies}  # Set default to 0 instead of 1e-3
@@ -181,11 +287,20 @@ def run(*, file_path,
         if end_year != start_year:
             print(f"\n🔵 Optimizing for {start_year} - {end_year} 🔵")
 
+            # Shock switch: windows starting at or after shock_year use the
+            # post-shock scenario's data. A window that straddles shock_year
+            # (start_year < shock_year <= end_year) keeps the pre-shock scenario
+            # for its whole span; that straddling case is ambiguous and is an
+            # open question in QUESTIONS_FOR_AUTHOR.md rather than a silent choice.
+            window_df = df
+            if df_shock is not None and start_year >= shock_year:
+                window_df = df_shock
+
             # === Params object ===
-            params = Params(dataframe=df, 
+            params = Params(dataframe=window_df,
                             years=years,
                             foresight=foresight,
-                            decision_period=decision_period,  
+                            decision_period=decision_period,
                             discount_rate=discount_rate,
                             max_growth_rate=max_growth_rate,
                             min_decline_rate=min_decline_rate,
@@ -193,6 +308,12 @@ def run(*, file_path,
                             penalty_storage=penalty_storage,
                             technologies=technologies,
                             storage_based_technologies=storage_based_technologies,
+                            # previous_decision carries committed values across the shock
+                            # boundary unchanged - this is the stranded-asset behavior the
+                            # workshop is built around: a post-shock window still starts
+                            # its growth/decline constraints from what was committed under
+                            # the pre-shock scenario, even though it is now optimizing
+                            # against different costs/limits/demand.
                             previous_decision=previous_decision)
             
             # ✅ Create a New Model for Each Planning Window ===
@@ -206,8 +327,12 @@ def run(*, file_path,
             model.unmet_cdr = pyo.Var(model.T, domain=pyo.NonNegativeReals) #Unmet CDR demand
 
             # ✅ Binary activation variables for constraints
-            model.growth_active = pyo.Var(model.I, model.T, domain=pyo.Binary)
-            model.is_deployed = pyo.Var(model.I, model.T, domain=pyo.Binary)
+            # Skipped under perfect_foresight: these binaries only exist to gate the
+            # inertia constraints below, and declaring them with nothing constraining
+            # them would just add unused integer variables to the solve.
+            if not perfect_foresight:
+                model.growth_active = pyo.Var(model.I, model.T, domain=pyo.Binary)
+                model.is_deployed = pyo.Var(model.I, model.T, domain=pyo.Binary)
 
             # ✅ Objective Function ===
             fns = make_functions(params)
@@ -215,55 +340,61 @@ def run(*, file_path,
 
             iis_mapping = {}
             gurobi_mapping = {}
-            # ✅ Constraint 1: Growth Constraints (Declared Before Solving)
-            model.growth_activation_lower = pyo.ConstraintList()
-            iis_mapping['growth_activation_lower'] = {}
-            counter = 1
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["growth_activation_lower"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.growth_activation_lower.add(expr = expr)
-                        iis_mapping['growth_activation_lower'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("growth_activation_lower", (i, t))
-                        counter += 1
 
-            model.growth_activation_upper = pyo.ConstraintList()
-            iis_mapping['growth_activation_upper'] = {}
-            counter = 1
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["growth_activation_upper"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.growth_activation_upper.add(expr = expr)
-                        iis_mapping['growth_activation_upper'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("growth_activation_upper", (i, t))
-                        counter += 1
+            # ✅ Constraints 1-4: technology inertia (growth/decline caps). Skipped
+            # entirely under perfect_foresight, since these are exactly the
+            # constraints that make the model a MILP instead of a pure LP; see
+            # toy_pf.py for a small-scale demonstration of why that matters.
+            if not perfect_foresight:
+                # ✅ Constraint 1: Growth Constraints (Declared Before Solving)
+                model.growth_activation_lower = pyo.ConstraintList()
+                iis_mapping['growth_activation_lower'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["growth_activation_lower"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.growth_activation_lower.add(expr = expr)
+                            iis_mapping['growth_activation_lower'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("growth_activation_lower", (i, t))
+                            counter += 1
 
-            model.enforce_growth = pyo.ConstraintList()
-            iis_mapping['enforce_growth'] = {}
-            counter = 1            
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["enforce_growth"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.enforce_growth.add(expr = expr)
-                        iis_mapping['enforce_growth'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("enforce_growth", (i, t))
-                        counter += 1
+                model.growth_activation_upper = pyo.ConstraintList()
+                iis_mapping['growth_activation_upper'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["growth_activation_upper"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.growth_activation_upper.add(expr = expr)
+                            iis_mapping['growth_activation_upper'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("growth_activation_upper", (i, t))
+                            counter += 1
 
-            # ✅ Constraint 4: Decline Constraint
-            model.enforce_decline = pyo.ConstraintList()
-            iis_mapping['enforce_decline'] = {}
-            counter = 1            
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["enforce_decline"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.enforce_decline.add(expr = expr)
-                        iis_mapping['enforce_decline'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("enforce_decline", (i, t))
-                        counter += 1                        
+                model.enforce_growth = pyo.ConstraintList()
+                iis_mapping['enforce_growth'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["enforce_growth"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.enforce_growth.add(expr = expr)
+                            iis_mapping['enforce_growth'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("enforce_growth", (i, t))
+                            counter += 1
+
+                # ✅ Constraint 4: Decline Constraint
+                model.enforce_decline = pyo.ConstraintList()
+                iis_mapping['enforce_decline'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["enforce_decline"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.enforce_decline.add(expr = expr)
+                            iis_mapping['enforce_decline'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("enforce_decline", (i, t))
+                            counter += 1
 
             # ✅  Constraint 5: Avoiding excess storage
             model.excess_storage_constraint = pyo.ConstraintList()
@@ -303,41 +434,45 @@ def run(*, file_path,
                         gurobi_mapping[counter] = ("tech_limit_constraint", (i, t))
                         counter += 1
 
-            model.min_deploy_lower = pyo.ConstraintList()
-            iis_mapping['min_deploy_lower'] = {}  
-            counter = 1               
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["min_deploy_lower"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.min_deploy_lower.add(expr = expr)            
-                        iis_mapping['min_deploy_lower'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("min_deploy_lower", (i, t))
-                        counter += 1
+            # ✅ Constraints tied to is_deployed: same reason as the growth/decline
+            # block above, skipped entirely under perfect_foresight since
+            # is_deployed is not even declared in that case.
+            if not perfect_foresight:
+                model.min_deploy_lower = pyo.ConstraintList()
+                iis_mapping['min_deploy_lower'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["min_deploy_lower"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.min_deploy_lower.add(expr = expr)
+                            iis_mapping['min_deploy_lower'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("min_deploy_lower", (i, t))
+                            counter += 1
 
-            model.min_deploy_upper = pyo.ConstraintList()
-            iis_mapping['min_deploy_upper'] = {}  
-            counter = 1               
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["min_deploy_upper"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.min_deploy_upper.add(expr = expr)            
-                        iis_mapping['min_deploy_upper'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("min_deploy_upper", (i, t))
-                        counter += 1
+                model.min_deploy_upper = pyo.ConstraintList()
+                iis_mapping['min_deploy_upper'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["min_deploy_upper"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.min_deploy_upper.add(expr = expr)
+                            iis_mapping['min_deploy_upper'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("min_deploy_upper", (i, t))
+                            counter += 1
 
-            model.deploy_growth = pyo.ConstraintList()
-            iis_mapping['deploy_growth'] = {}  
-            counter = 1               
-            for i in model.I:
-                for t in model.T:
-                    expr = fns["deploy_growth"](model, i, t)
-                    if expr is not pyo.Constraint.Skip:
-                        model.deploy_growth.add(expr = expr)            
-                        iis_mapping['deploy_growth'][counter] = (i, t)
-                        gurobi_mapping[counter] = ("deploy_growth", (i, t))
-                        counter += 1
+                model.deploy_growth = pyo.ConstraintList()
+                iis_mapping['deploy_growth'] = {}
+                counter = 1
+                for i in model.I:
+                    for t in model.T:
+                        expr = fns["deploy_growth"](model, i, t)
+                        if expr is not pyo.Constraint.Skip:
+                            model.deploy_growth.add(expr = expr)
+                            iis_mapping['deploy_growth'][counter] = (i, t)
+                            gurobi_mapping[counter] = ("deploy_growth", (i, t))
+                            counter += 1
 
             # === Solve Optimization ===
 
@@ -391,6 +526,20 @@ def run(*, file_path,
             penalty_demand = []
             penalty_estorage = []
 
+            # commit_year marks the first year NOT kept from this window (results
+            # below use start_year <= t < commit_year). Two cases:
+            # - decision_period > foresight (the "blind" case, F < D): the window
+            #   cannot see as far as it must commit, so there is nothing to hold
+            #   back; commit everything solved (end_year + 1 keeps all of model.T).
+            #   The remaining gap up to the next window's start is filled later by
+            #   extrapolate_missing_years.
+            # - decision_period <= foresight (rolling or myopic, F >= D): commit
+            #   only the near decision_period years and let the next window
+            #   re-solve the rest with fresh information. The "+1 if it lands on
+            #   2100" nudge exists because the comparison below is a strict "<",
+            #   so without it the final simulation year would be excluded from
+            #   every window's commit range. See QUESTIONS_FOR_AUTHOR.md item 23
+            #   for the related 2099 -> 2100 nudge on end_year.
             if decision_period > foresight:
                 commit_year = end_year + 1
             else:
@@ -428,6 +577,11 @@ def run(*, file_path,
                         penalty_storage_cost = (params.penalty_storage * pyo.value(model.excess_storage[t]))/ 1e6 # $/MtCO2 * MtCO2/MtCO2 = $/MtCO2
                         penalty_cost = penalty_demand_cost + penalty_storage_cost
                         total_cost = (params.cost.get((i, t),0) * optimized_value/ 1e6)  # $/MtCO₂ × MtCO₂ (1/MtCO2) = $/MtCO2
+                        # Effective subsidy, mirroring the objective's max(cost - subsidy, 0)
+                        # floor: a subsidy can never push a row's net cost below zero, so the
+                        # recorded subsidy is capped at the row's gross unit cost.
+                        subsidy_cost = (min(params.subsidy.get((i, t), 0), params.cost.get((i, t), 0))
+                                        * optimized_value / 1e6)
 
                         # Gross (pre-subsidy) discounted cost, same base_year (start_year)
                         # and t as the objective in functions_params.py's total_cost() uses.
@@ -445,6 +599,7 @@ def run(*, file_path,
                             "Limits": params.limits[i, t],
                             "Optimized Deployment (MtCO₂)": optimized_value,
                             "Total Cost ($M)": total_cost,
+                            "Subsidy ($M)": subsidy_cost,
                             "Penalty Demand": penalty_demand_cost if t not in penalty_demand else 0,
                             "Penalty Storage": penalty_storage_cost if t not in penalty_estorage else 0,
                             "Source": "Optimized"
@@ -497,6 +652,10 @@ def run(*, file_path,
                     )
 
                     extrap_total_cost = unit_cost * extrap_deployment / 1e6
+                    # Same effective-subsidy cap as the Optimized branch, but against the
+                    # extrapolated row's own unit cost.
+                    extrap_subsidy_cost = (min(params.subsidy.get((i, y), 0), unit_cost)
+                                           * extrap_deployment / 1e6)
 
                     detailed_costs.append({
                         "Year": y,
@@ -506,6 +665,7 @@ def run(*, file_path,
                         "Limits": params.limits[i, y],
                         "Optimized Deployment (MtCO₂)": extrap_deployment,
                         "Total Cost ($M)": extrap_total_cost,
+                        "Subsidy ($M)": extrap_subsidy_cost,
                         "Penalty Demand": 0,
                         "Penalty Storage": 0,
                         "Source": "Extrapolated"
@@ -691,7 +851,29 @@ if __name__ == "__main__":
     parser.add_argument("-i", "--input", help="Input file", required=True)
     parser.add_argument("-o", "--output", help="Output Scenario", required=True)
     parser.add_argument("-s", "--scenario", help="Scenario choice", required=True)
+    parser.add_argument("--perfect-foresight", action="store_true",
+                         help="Run the perfect-foresight baseline: single 2030-2100 "
+                              "window, inertia constraints off (pure LP). Overrides "
+                              "foresight/decision_period to 71/71.")
+    parser.add_argument("--shock-year", type=int, default=None,
+                         help="Year at or after which windows switch to --shock-scenario's "
+                              "data (models the methods chapter's mid-century demand shock). "
+                              "Must be provided together with --shock-scenario.")
+    parser.add_argument("--shock-scenario", default=None,
+                         help="Scenario key in scenarios.json to switch to at --shock-year. "
+                              "Must be provided together with --shock-year.")
+    parser.add_argument("--subsidy", default=None, choices=["Low", "Medium", "High"],
+                         help="Override the scenario's Subsidy level independently of its "
+                              "demand level (e.g. run 'high' demand with 'Medium' subsidy). "
+                              "In scenarios.json, subsidy level is otherwise locked to the "
+                              "scenario's demand level, so this is needed to combine, for "
+                              "example, high demand with a subsidy input file that only "
+                              "populates the Medium column. Requires an -i input file whose "
+                              "Subsidy sheet actually has nonzero values at this level.")
     args = parser.parse_args()
+
+    if (args.shock_year is None) != (args.shock_scenario is None):
+        raise SystemExit("--shock-year and --shock-scenario must be provided together.")
     # Use a different name than the built-in `input` to avoid shadowing
     # the Python built-in function. This prevents accidental bugs when
     # calling `input()` elsewhere in the script or libraries.
@@ -707,8 +889,14 @@ if __name__ == "__main__":
 
     if scenario_choice in scenarios:
         scenario = scenarios[scenario_choice]
-    else: 
+    else:
         raise
+
+    shock_scenario_dict = None
+    if args.shock_scenario is not None:
+        if args.shock_scenario not in scenarios:
+            raise SystemExit(f"--shock-scenario '{args.shock_scenario}' not found in scenarios.json.")
+        shock_scenario_dict = scenarios[args.shock_scenario]
 
     # Normalize the input file path to avoid accidental double-prefixing
     # (e.g., "./Input/Input/myfile.xlsx"). Behavior:
@@ -726,11 +914,25 @@ if __name__ == "__main__":
     
     technologies = ["DACCS", "BECCS", "OAE", "AR", "EW", "BC"]
     storage_based_technologies = ["DACCS", "BECCS"]
-    
+
+    if args.subsidy is not None:
+        # Override Subsidy level independently of demand level. scenarios.json
+        # otherwise locks them together (e.g. "high" demand always pairs with
+        # "High" subsidy), so without this a scenario like high demand + Medium
+        # subsidy is unreachable even with a populated subsidy input file.
+        scenario = dict(scenario)
+        scenario["Subsidy"] = {tech: args.subsidy for tech in technologies}
+
     max_growth_rate = 1.1
     min_decline_rate = 0.9
     foresight = 70
     decision_period=35
+
+    if args.perfect_foresight:
+        # Single window covering the full horizon; see run()'s perfect_foresight
+        # docstring for what this does and does not turn off.
+        foresight = 71
+        decision_period = 71
 
     discount_rate = 0.05
     penalty_cdr = 500000000 #$/MtCO2 = $500 Millions/Mt
@@ -763,9 +965,24 @@ if __name__ == "__main__":
         penalty_storage = penalty_storage,
         technology_colors = technology_colors,
         custom_order = custom_order,
-        output = output, 
-        output_folder = output_folder
+        output = output,
+        output_folder = output_folder,
+        perfect_foresight = args.perfect_foresight,
+        shock_year = args.shock_year,
+        shock_scenario = shock_scenario_dict
     )
 
 # Run with:
 # python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name>
+#
+# Perfect-foresight baseline (inertia off, single window, PF per thesis Eq. 3.21, p. 70):
+# python Run.py -i <input_file_name> -s <scenario_input(low,mod,high)> -o <output_file_name> --perfect-foresight
+#
+# Full-horizon foresight with inertia kept (the other candidate PF definition;
+# see QUESTIONS_FOR_AUTHOR.md): same command without --perfect-foresight, but
+# foresight and decision_period would need to be exposed as CLI args to reach
+# 71/71 without editing the hardcoded values above.
+#
+# 2065 demand shock (placeholder values pending Fernanda's answer on the real
+# shock definition, QUESTIONS_FOR_AUTHOR.md item 7):
+# python Run.py -i <input_file_name> -s mod -o <output_file_name> --shock-year 2065 --shock-scenario high

@@ -221,4 +221,7 @@ __marimo__/
 .DS_Store
 *.bak
 *.lock
+
+# Project-specific: Gurobi license credentials and model run outputs
+gurobi.lic
 Output/
