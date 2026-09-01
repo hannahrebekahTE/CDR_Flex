@@ -1,0 +1,7 @@
+run_id,output_folder,foresight,decision_period,windows_completed,stopped_early,elapsed_seconds,termination_verdict,max_gap,infeasible_periods
+FRep_Mod_I10F5D5,Mod_5,5,5,14,False,2.67,confirmed optimal,1.4814462143627589e-15,[]
+FRep_Mod_I10F30D30,Mod_5,30,30,3,False,0.65,confirmed optimal,3.108052401164703e-16,[]
+FRep_Mod_I10F25D10,Mod_5,25,10,7,False,1.37,confirmed optimal,9.288758544630803e-05,[]
+FRep_Mod_I10F10D25,Mod_5,10,25,3,False,0.54,confirmed optimal,1.5795805190061836e-05,[]
+FRep_Mod_I10F30D5,Mod_5,30,5,14,False,2.74,confirmed optimal,8.206246925794056e-05,[]
+FRep_Mod_I10F5D30,Mod_5,5,30,3,False,0.53,confirmed optimal,0.0,[]

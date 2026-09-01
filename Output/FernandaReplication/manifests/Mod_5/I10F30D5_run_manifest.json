@@ -1,0 +1,137 @@
+{
+  "run_id": "I10F30D5",
+  "timestamp_utc": "2026-09-01T17:59:48.800629+00:00",
+  "git_commit": "b38b3d1",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_final.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 30,
+  "decision_period": 5,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.1,
+  "min_decline_rate": 0.9,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 580671.9033530217,
+    "global2030_npv_M": 85869.17130810798,
+    "cumulative_unmet_demand_MtCO2": 1.4210854715202004e-13,
+    "peak_annual_unmet_MtCO2": 7.105427357601002e-14,
+    "peak_unmet_year": 2058,
+    "total_demand_penalty_M": 0.0,
+    "total_storage_penalty_M": 0.0
+  },
+  "window_diagnostics": [
+    {
+      "window": "2030-2059",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2035-2064",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2040-2069",
+      "termination": "optimal",
+      "gap": 1.2494265349848003e-05
+    },
+    {
+      "window": "2045-2074",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2050-2079",
+      "termination": "optimal",
+      "gap": 3.494830780681878e-05
+    },
+    {
+      "window": "2055-2084",
+      "termination": "optimal",
+      "gap": 1.8211393826894313e-05
+    },
+    {
+      "window": "2060-2089",
+      "termination": "optimal",
+      "gap": 4.053673757756785e-06
+    },
+    {
+      "window": "2065-2094",
+      "termination": "optimal",
+      "gap": 5.072453439727869e-07
+    },
+    {
+      "window": "2070-2100",
+      "termination": "optimal",
+      "gap": 8.206246925794056e-05
+    },
+    {
+      "window": "2075-2100",
+      "termination": "optimal",
+      "gap": 2.8114145927557312e-05
+    },
+    {
+      "window": "2080-2100",
+      "termination": "optimal",
+      "gap": 4.061248883127878e-05
+    },
+    {
+      "window": "2085-2100",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2090-2100",
+      "termination": "optimal",
+      "gap": 1.6757905008263192e-16
+    },
+    {
+      "window": "2095-2100",
+      "termination": "optimal",
+      "gap": 0.0
+    }
+  ]
+}

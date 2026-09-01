@@ -1,0 +1,92 @@
+{
+  "run_id": "I2F25D15",
+  "timestamp_utc": "2026-09-01T18:01:22.232947+00:00",
+  "git_commit": "b38b3d1",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_final.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 25,
+  "decision_period": 15,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.025,
+  "min_decline_rate": 0.975,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 897158.8370143637,
+    "global2030_npv_M": 195565.85420004808,
+    "cumulative_unmet_demand_MtCO2": 278.76872401406024,
+    "peak_annual_unmet_MtCO2": 12.975389738860883,
+    "peak_unmet_year": 2071,
+    "total_demand_penalty_M": 139384.36200703017,
+    "total_storage_penalty_M": 0.0
+  },
+  "window_diagnostics": [
+    {
+      "window": "2030-2054",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2045-2069",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2060-2084",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2075-2100",
+      "termination": "optimal",
+      "gap": 2.776554330227004e-16
+    },
+    {
+      "window": "2090-2100",
+      "termination": "optimal",
+      "gap": 0.0
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "run_id": "I5F20D10",
+  "timestamp_utc": "2026-09-01T18:05:11.703505+00:00",
+  "git_commit": "b38b3d1",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_mod_low.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 20,
+  "decision_period": 10,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.05,
+  "min_decline_rate": 0.95,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 440623.14201217616,
+    "global2030_npv_M": 120922.9726793194,
+    "cumulative_unmet_demand_MtCO2": 9.529417240297498,
+    "peak_annual_unmet_MtCO2": 7.58301748003197,
+    "peak_unmet_year": 2064,
+    "total_demand_penalty_M": 4764.708620148647,
+    "total_storage_penalty_M": 0.0
+  },
+  "window_diagnostics": [
+    {
+      "window": "2030-2049",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2040-2059",
+      "termination": "optimal",
+      "gap": 9.102457778402504e-05
+    },
+    {
+      "window": "2050-2069",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2060-2079",
+      "termination": "optimal",
+      "gap": 2.0211090449354068e-16
+    },
+    {
+      "window": "2070-2089",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2080-2100",
+      "termination": "optimal",
+      "gap": 1.6016363651845586e-16
+    },
+    {
+      "window": "2090-2100",
+      "termination": "optimal",
+      "gap": 1.3221468358398018e-16
+    }
+  ]
+}

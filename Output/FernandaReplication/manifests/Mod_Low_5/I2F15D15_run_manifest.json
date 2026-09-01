@@ -1,0 +1,92 @@
+{
+  "run_id": "I2F15D15",
+  "timestamp_utc": "2026-09-01T18:05:51.128255+00:00",
+  "git_commit": "b38b3d1",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_mod_low.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 15,
+  "decision_period": 15,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.025,
+  "min_decline_rate": 0.975,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 512488.22375512356,
+    "global2030_npv_M": 139692.01242729783,
+    "cumulative_unmet_demand_MtCO2": 469.5856655911193,
+    "peak_annual_unmet_MtCO2": 48.58452177093933,
+    "peak_unmet_year": 2064,
+    "total_demand_penalty_M": 234792.83279555966,
+    "total_storage_penalty_M": 0.0
+  },
+  "window_diagnostics": [
+    {
+      "window": "2030-2044",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2045-2059",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2060-2074",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2075-2089",
+      "termination": "optimal",
+      "gap": 1.1954962918359425e-16
+    },
+    {
+      "window": "2090-2100",
+      "termination": "optimal",
+      "gap": 1.4268735075926868e-16
+    }
+  ]
+}

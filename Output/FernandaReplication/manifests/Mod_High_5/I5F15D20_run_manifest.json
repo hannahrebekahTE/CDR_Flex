@@ -1,0 +1,87 @@
+{
+  "run_id": "I5F15D20",
+  "timestamp_utc": "2026-09-01T18:02:42.209564+00:00",
+  "git_commit": "b38b3d1",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_mod_high.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 15,
+  "decision_period": 20,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.05,
+  "min_decline_rate": 0.95,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 538910.8877342789,
+    "global2030_npv_M": 141594.7738889866,
+    "cumulative_unmet_demand_MtCO2": 4296.98384909532,
+    "peak_annual_unmet_MtCO2": 137.8254692906562,
+    "peak_unmet_year": 2094,
+    "total_demand_penalty_M": 2148491.9245476597,
+    "total_storage_penalty_M": 0.0
+  },
+  "window_diagnostics": [
+    {
+      "window": "2030-2044",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2050-2064",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2070-2084",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2090-2100",
+      "termination": "optimal",
+      "gap": 0.0
+    }
+  ]
+}

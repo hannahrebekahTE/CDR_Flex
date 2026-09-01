@@ -1,0 +1,92 @@
+{
+  "run_id": "I10F10D15",
+  "timestamp_utc": "2026-09-01T18:01:46.778712+00:00",
+  "git_commit": "b38b3d1",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_mod_high.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 10,
+  "decision_period": 15,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.1,
+  "min_decline_rate": 0.9,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 906718.9511340508,
+    "global2030_npv_M": 170976.3738904806,
+    "cumulative_unmet_demand_MtCO2": 171.1513751522365,
+    "peak_annual_unmet_MtCO2": 36.867050942396475,
+    "peak_unmet_year": 2065,
+    "total_demand_penalty_M": 85575.68757611825,
+    "total_storage_penalty_M": 0.0
+  },
+  "window_diagnostics": [
+    {
+      "window": "2030-2039",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2045-2054",
+      "termination": "optimal",
+      "gap": 1.2191369282296921e-16
+    },
+    {
+      "window": "2060-2069",
+      "termination": "optimal",
+      "gap": 1.3761846613307224e-16
+    },
+    {
+      "window": "2075-2084",
+      "termination": "optimal",
+      "gap": 0.0
+    },
+    {
+      "window": "2090-2100",
+      "termination": "optimal",
+      "gap": 0.0
+    }
+  ]
+}
