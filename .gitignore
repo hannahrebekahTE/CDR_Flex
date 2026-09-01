@@ -226,3 +226,4 @@ __marimo__/
 gurobi.lic
 Output/*
 !Output/SubsidyTest/
+!Output/Cow/
