@@ -227,5 +227,4 @@ gurobi.lic
 Output/*
 !Output/SubsidyTest/
 !Output/Cow/
-!Output/Mod_High_5/
-!Output/Mod_Low_5/
+!Output/FernandaReplication/
