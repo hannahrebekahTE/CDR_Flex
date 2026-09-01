@@ -1,0 +1,69 @@
+{
+  "run_id": "I2F25D10",
+  "timestamp_utc": "2026-09-01T02:06:35.184424+00:00",
+  "git_commit": "8323f80",
+  "git_dirty": true,
+  "solver": "gurobi",
+  "solver_version": "13.0.2.0",
+  "input_file": "./Input/Input_mod_low.xlsx",
+  "scenario": {
+    "CDR_Demand": "Medium",
+    "Storage_Capacity": "Medium",
+    "Cost": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    },
+    "Limit": {
+      "DACCS": "High",
+      "BECCS": "High",
+      "OAE": "High",
+      "AR": "High",
+      "BC": "High",
+      "EW": "High"
+    },
+    "Subsidy": {
+      "DACCS": "Medium",
+      "BECCS": "Medium",
+      "OAE": "Medium",
+      "AR": "Medium",
+      "BC": "Medium",
+      "EW": "Medium"
+    }
+  },
+  "foresight": 25,
+  "decision_period": 10,
+  "discount_rate": 0.05,
+  "max_growth_rate": 1.025,
+  "min_decline_rate": 0.975,
+  "penalty_cdr": 500000000,
+  "penalty_storage": 500000000,
+  "technologies": [
+    "DACCS",
+    "BECCS",
+    "OAE",
+    "AR",
+    "EW",
+    "BC"
+  ],
+  "storage_based_technologies": [
+    "DACCS",
+    "BECCS"
+  ],
+  "results": {
+    "per_window_objective_M": 704884.4844028094,
+    "global2030_npv_M": 174369.37516354228,
+    "cost_discounting_note": "per_window_objective_M and global2030_npv_M differ (~6.6x for RunA) because functions_params.py's total_cost() sets base_year = min(model.T), which resets to each rolling window's own start year rather than a single global base. per_window_objective_M is what the solver actually optimizes against, window by window; global2030_npv_M is the standard single-base-year NPV and matches the F-Model Run Tracker's existing 'gross discounted cost' figures exactly. See the addendum in 'CDR-Flex Demand-Penalty Reconciliation -- 2026-07-22.md' and QUESTIONS_FOR_AUTHOR.md item 29 for the full mechanism and why this is not just a reporting choice.",
+    "detailed_costs_duplicate_year_tech_rows": 0,
+    "cumulative_unmet_demand_MtCO2": 104.45993142807863,
+    "peak_annual_unmet_MtCO2": 28.97104465711729,
+    "peak_unmet_year": 2064,
+    "total_demand_penalty_M": 52229.96571403927,
+    "total_storage_penalty_M": 6791.265385939816,
+    "subsidy_savings_M": null,
+    "subsidy_savings_note": "Not computable from a single run: subsidy changes the optimal deployment path itself, not just a fixed dollar offset. Requires comparing against a paired run at the same demand level with subsidy off -- see experiments/subsidy_experiment.py."
+  }
+}
